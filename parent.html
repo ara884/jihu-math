@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>지후 채점 · 엄마 설정</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;background:#f4f5f7;color:#222}
+  .wrap{max-width:680px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:1.4rem;margin:8px 0 18px}
+  .card{background:#fff;border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  input[type=password]{width:100%;font-size:1rem;padding:11px;border:1px solid #ccc;border-radius:8px}
+  button{border:none;border-radius:8px;padding:12px 16px;font-size:1rem;font-weight:600;cursor:pointer;background:#2f6fed;color:#fff;margin-top:10px}
+  .opt{display:flex;gap:10px;align-items:center;padding:12px;border:2px solid #e3e6ec;border-radius:10px;margin-top:10px;cursor:pointer;font-size:1.05rem}
+  .opt input{width:22px;height:22px}
+  .h{border-top:1px solid #eee;padding:12px 0}
+  .h small{color:#888}
+  .bad{color:#d33}
+  #msg{color:#2a8a4a;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>👩 지후 채점 · 엄마 설정</h1>
+
+  <div class="card" id="login">
+    <p>엄마 비밀번호(PIN)를 입력하세요.</p>
+    <input type="password" id="pin" inputmode="numeric">
+    <button onclick="login()">들어가기</button>
+    <p class="bad" id="err"></p>
+  </div>
+
+  <div id="main" hidden>
+    <div class="card">
+      <b>지후에게 보여줄 내용</b>
+      <label class="opt"><input type="radio" name="m" value="0"> 오답 번호만 (해설 없음)</label>
+      <label class="opt"><input type="radio" name="m" value="1"> 오답 번호 + 해설 힌트</label>
+      <p class="muted">정답은 어느 쪽이든 지후에게 보이지 않아요.</p>
+      <p id="msg"></p>
+    </div>
+    <div class="card">
+      <b>최근 채점 기록</b> <small>(정답 포함, 엄마만 보임)</small>
+      <div id="hist"></div>
+    </div>
+  </div>
+</div>
+<script src="config.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+let pin = '';
+try { pin = sessionStorage.getItem('pin') || ''; } catch(e){}
+const H = () => ({ 'Content-Type': 'application/json', 'X-Parent-Pin': pin });
+const el = (t, x, c) => { const e = document.createElement(t); if (x) e.textContent = x; if (c) e.className = c; return e; };
+
+window.login = async () => {
+  pin = $('pin').value.trim() || pin;
+  const r = await fetch(API + '/settings', { headers: H() });
+  if (!r.ok) { $('err').textContent = '비밀번호가 틀렸어요.'; return; }
+  try { sessionStorage.setItem('pin', pin); } catch(e){}
+  const s = await r.json();
+  document.querySelector(`input[name=m][value="${s.showExp ? 1 : 0}"]`).checked = true;
+  $('login').hidden = true; $('main').hidden = false;
+  loadHist();
+};
+
+document.querySelectorAll('input[name=m]').forEach(i => i.onchange = async () => {
+  const r = await fetch(API + '/settings', { method: 'POST', headers: H(), body: JSON.stringify({ showExp: i.value === '1' }) });
+  $('msg').textContent = r.ok ? '저장됐어요. 지후 아이패드에 바로 적용돼요.' : '저장 실패';
+});
+
+async function loadHist(){
+  const list = await (await fetch(API + '/history', { headers: H() })).json();
+  const box = $('hist'); box.innerHTML = '';
+  if (!list.length) box.append(el('p', '아직 기록이 없어요.'));
+  list.forEach(h => {
+    const d = el('div', '', 'h');
+    d.append(el('small', new Date(h.at).toLocaleString('ko-KR')));
+    d.append(el('div', `✅ 맞음: ${h.correct.join(', ') || '-'}`));
+    h.wrong.forEach(w => {
+      d.append(el('div', `❌ ${w.no}번 — 지후 답: ${w.studentAnswer} / 정답: ${w.answer}`, 'bad'));
+      d.append(el('div', `💡 ${w.hint}`));
+    });
+    if (h.unclear?.length) d.append(el('div', `❔ 안 보임: ${h.unclear.join(', ')}`));
+    box.append(d);
+  });
+}
+
+if (pin) login();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+name = "jihu-math"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "SETTINGS"
+id = "54e52b4e316c49a7be950171164314ea"
+

@@ -1,0 +1,129 @@
+import Anthropic from "@anthropic-ai/sdk";
+
+const ORIGINS = ["https://ara884.github.io", "http://localhost:8080"];
+
+const SYSTEM = `너는 초등/중학생 수학 문제집을 채점하는 선생님이야.
+사진 속 각 문제를 직접 풀고, 학생이 적은 답과 비교해서 채점해.
+규칙:
+- 학생 답이 없거나 읽을 수 없는 문제는 "unclear"에 넣어.
+- 틀린 문제마다 "hint"를 써. hint에는 절대 정답(최종 값, 보기 번호, 정답 식)을 쓰지 마.
+  대신 어디서 실수했는지, 어떤 개념/공식을 떠올리면 되는지, 첫 단계만 짚어줘. 학생이 스스로 다시 풀 수 있게.
+- "answer"에는 정답을 적어. (이 값은 학생에게 보이지 않고 부모만 봄)
+- 문제 번호는 사진에 인쇄된 번호를 그대로 써.
+- 말투는 다정하게, 초등학생도 이해할 수 있게 한국어로.`;
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["correct", "wrong", "unclear", "comment"],
+  properties: {
+    correct: { type: "array", items: { type: "string" } },
+    wrong: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["no", "studentAnswer", "answer", "hint"],
+        properties: {
+          no: { type: "string" },
+          studentAnswer: { type: "string" },
+          answer: { type: "string" },
+          hint: { type: "string" },
+        },
+      },
+    },
+    unclear: { type: "array", items: { type: "string" } },
+    comment: { type: "string" },
+  },
+};
+
+function cors(req) {
+  const o = req.headers.get("Origin");
+  return {
+    "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
+    "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type,X-Kid-Code,X-Parent-Pin",
+  };
+}
+const json = (req, data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...cors(req) } });
+
+async function getSettings(env) {
+  return JSON.parse((await env.SETTINGS.get("settings")) || '{"showExp":true}');
+}
+
+export default {
+  async fetch(req, env) {
+    if (req.method === "OPTIONS") return new Response(null, { headers: cors(req) });
+    const url = new URL(req.url);
+    const isKid = req.headers.get("X-Kid-Code") === env.KID_CODE;
+    const isParent = req.headers.get("X-Parent-Pin") === env.PARENT_PIN;
+
+    if (url.pathname === "/settings" && req.method === "GET") {
+      if (!isKid && !isParent) return json(req, { error: "auth" }, 401);
+      return json(req, await getSettings(env));
+    }
+    if (url.pathname === "/settings" && req.method === "POST") {
+      if (!isParent) return json(req, { error: "auth" }, 401);
+      const b = await req.json();
+      const s = { showExp: !!b.showExp };
+      await env.SETTINGS.put("settings", JSON.stringify(s));
+      return json(req, s);
+    }
+    if (url.pathname === "/history" && req.method === "GET") {
+      if (!isParent) return json(req, { error: "auth" }, 401);
+      return json(req, JSON.parse((await env.SETTINGS.get("history")) || "[]"));
+    }
+    if (url.pathname === "/grade" && req.method === "POST") {
+      if (!isKid && !isParent) return json(req, { error: "auth" }, 401);
+      const { images } = await req.json();
+      if (!Array.isArray(images) || !images.length || images.length > 6)
+        return json(req, { error: "사진은 1~6장만 올릴 수 있어요." }, 400);
+
+      const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+      const content = images.map((im) => ({
+        type: "image",
+        source: { type: "base64", media_type: "image/jpeg", data: im },
+      }));
+      content.push({ type: "text", text: "이 문제집 사진을 채점해줘." });
+
+      let msg;
+      try {
+        msg = await client.beta.messages
+          .stream({
+            model: "claude-opus-5-5",
+            max_tokens: 32000,
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+            output_config: { effort: "high", format: { type: "json_schema", schema: SCHEMA } },
+            system: SYSTEM,
+            messages: [{ role: "user", content }],
+          })
+          .finalMessage();
+      } catch (e) {
+        return json(req, { error: "AI 채점 중 오류가 났어요. 잠시 후 다시 해주세요." }, 502);
+      }
+      if (msg.stop_reason === "refusal" || msg.stop_reason === "max_tokens")
+        return json(req, { error: "이 사진은 채점하지 못했어요. 다시 찍어 주세요." }, 422);
+
+      const text = msg.content.find((c) => c.type === "text")?.text || "{}";
+      let r;
+      try { r = JSON.parse(text); } catch { return json(req, { error: "채점 결과를 읽지 못했어요." }, 502); }
+
+      const hist = JSON.parse((await env.SETTINGS.get("history")) || "[]");
+      hist.unshift({ at: Date.now(), ...r });
+      await env.SETTINGS.put("history", JSON.stringify(hist.slice(0, 30)));
+
+      if (isParent) return json(req, r);
+      const s = await getSettings(env);
+      return json(req, {
+        correctCount: r.correct.length,
+        wrong: r.wrong.map((w) => (s.showExp ? { no: w.no, hint: w.hint } : { no: w.no })),
+        unclear: r.unclear,
+        comment: r.comment,
+        showExp: s.showExp,
+      });
+    }
+    return json(req, { error: "not found" }, 404);
+  },
+};
