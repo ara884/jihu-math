@@ -198,12 +198,28 @@ function showResult(d){
 
 // ---- 음성 질문 ----
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// 기기에 있는 한국어 음성 중 가장 자연스러운 것(프리미엄 > 향상됨 > 기본)을 고름
+function bestVoice(){
+  const ko = speechSynthesis.getVoices().filter(v => v.lang.replace('_','-').startsWith('ko'));
+  const score = v => /premium|프리미엄/i.test(v.name + v.voiceURI) ? 3
+                   : /enhanced|향상|고품질|neural|natural/i.test(v.name + v.voiceURI) ? 2
+                   : v.localService ? 1 : 0;
+  return ko.sort((a, b) => score(b) - score(a))[0];
+}
+try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch(e){}
+
 function speak(text){
   try {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = 0.95;
-    const v = speechSynthesis.getVoices().find(v => v.lang.startsWith('ko')); if (v) u.voice = v;
-    speechSynthesis.speak(u);
+    // 문장마다 나눠 읽으면 끊김 없이 더 자연스럽게 들림
+    const parts = text.match(/[^.!?。]+[.!?。]?/g) || [text];
+    const v = bestVoice();
+    parts.forEach(p => {
+      const u = new SpeechSynthesisUtterance(p.trim());
+      u.lang = 'ko-KR'; u.rate = 1.0; u.pitch = 1.05;
+      if (v) u.voice = v;
+      speechSynthesis.speak(u);
+    });
   } catch(e){}
 }
 
@@ -261,7 +277,7 @@ function openChat(box, id, no){
 show();
 
 // 새 버전이 있으면 자동으로 새로고침
-const VERSION = '8';
+const VERSION = '9';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(v => {
   v = v.trim();
   if (v && v !== VERSION) location.replace('kid.html?v=' + v);
