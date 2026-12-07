@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>지후 수학 채점 공유</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;background:#f4f5f7;color:#222}
+  .wrap{max-width:680px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:1.4rem;margin:8px 0 20px}
+  .card{background:#fff;border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .label{font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:10px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .fname{flex:1;min-width:140px;border:1px solid #ccc;border-radius:8px;padding:10px;color:#666;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  button,.btn{border:none;border-radius:8px;padding:11px 16px;font-size:1rem;cursor:pointer;background:#e9ecf1;color:#222;font-weight:600}
+  .primary{background:#2f6fed;color:#fff}
+  .kakao{background:#fee500;color:#191919}
+  input[type=checkbox]{width:22px;height:22px;accent-color:#2f6fed}
+  input[type=text],textarea{width:100%;border:1px solid #ccc;border-radius:8px;padding:10px;font-size:1rem;font-family:inherit}
+  textarea{min-height:90px;resize:vertical}
+  .previews{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .previews div{position:relative}
+  .previews img{width:96px;height:96px;object-fit:cover;border-radius:8px;border:1px solid #ddd}
+  .previews span{position:absolute;top:-6px;right:-6px;background:#e33;color:#fff;border-radius:50%;width:22px;height:22px;text-align:center;line-height:22px;cursor:pointer;font-size:.8rem}
+  .hint{font-size:.82rem;color:#888;margin-top:6px}
+  .actions{display:flex;gap:10px;flex-wrap:wrap}
+  .actions button{flex:1;min-width:150px;padding:14px}
+  .off{opacity:.45}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📘 지후 수학 채점 공유</h1>
+
+  <div class="card">
+    <div class="label">사진 업로드</div>
+    <div class="row">
+      <div class="fname" id="fname">선택된 사진 없음</div>
+      <button onclick="fileIn.click()">파일선택</button>
+      <button onclick="camIn.click()">카메라</button>
+    </div>
+    <input type="file" id="fileIn" accept="image/*" multiple hidden>
+    <input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+    <div class="previews" id="previews"></div>
+  </div>
+
+  <div class="card" data-sec="right">
+    <label class="label"><input type="checkbox" id="cRight" checked> 정답 문항</label>
+    <input type="text" id="tRight" placeholder="예: 1, 2, 4, 7, 10">
+  </div>
+
+  <div class="card" data-sec="wrong">
+    <label class="label"><input type="checkbox" id="cWrong" checked> 오답 문항</label>
+    <input type="text" id="tWrong" placeholder="예: 3, 5, 8">
+  </div>
+
+  <div class="card" data-sec="exp">
+    <label class="label"><input type="checkbox" id="cExp" checked> 해설</label>
+    <textarea id="tExp" placeholder="틀린 문제 풀이/해설을 적어주세요"></textarea>
+  </div>
+
+  <div class="card">
+    <div class="label">받는 사람</div>
+    <input type="email" id="to" placeholder="처음 한 번만 입력하면 기억돼요">
+    <div class="hint">이 주소는 이 기기에만 저장됩니다.</div>
+  </div>
+
+  <div class="actions">
+    <button class="primary" onclick="sendMail()">✉️ 메일 보내기</button>
+    <button class="kakao" onclick="shareKakao()">💬 카톡으로 공유</button>
+  </div>
+  <p class="hint">• 모바일: 사진까지 함께 공유됩니다 (공유창에서 Gmail 또는 카카오톡 선택).<br>
+  • PC: 메일 앱이 열리고 내용이 자동 입력됩니다. 사진은 자동 저장되니 메일에 직접 첨부해 주세요.</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let photos = [];
+try { $('to').value = localStorage.getItem('jihuTo') || ''; } catch(e){}
+$('to').oninput = () => { try { localStorage.setItem('jihuTo', $('to').value.trim()); } catch(e){} };
+
+function addFiles(list){
+  for (const f of list) photos.push(f);
+  render();
+}
+$('fileIn').onchange = e => { addFiles(e.target.files); e.target.value=''; };
+$('camIn').onchange  = e => { addFiles(e.target.files); e.target.value=''; };
+
+function render(){
+  $('fname').textContent = photos.length ? `사진 ${photos.length}장 선택됨` : '선택된 사진 없음';
+  const box = $('previews'); box.innerHTML = '';
+  photos.forEach((f,i) => {
+    const d = document.createElement('div');
+    const img = document.createElement('img'); img.src = URL.createObjectURL(f);
+    const x = document.createElement('span'); x.textContent='✕';
+    x.onclick = () => { photos.splice(i,1); render(); };
+    d.append(img,x); box.append(d);
+  });
+}
+
+[['cRight','tRight'],['cWrong','tWrong'],['cExp','tExp']].forEach(([c,t])=>{
+  const upd=()=>$(t).classList.toggle('off',!$(c).checked);
+  $(c).onchange=upd; upd();
+});
+
+function today(){ const d=new Date(); return `${d.getMonth()+1}월 ${d.getDate()}일`; }
+
+function buildText(){
+  const parts = [];
+  if ($('cRight').checked && $('tRight').value.trim()) parts.push('✅ 정답 문항: ' + $('tRight').value.trim());
+  if ($('cWrong').checked && $('tWrong').value.trim()) parts.push('❌ 오답 문항: ' + $('tWrong').value.trim());
+  if ($('cExp').checked && $('tExp').value.trim()) parts.push('📝 해설:\n' + $('tExp').value.trim());
+  return parts;
+}
+
+function check(){
+  const parts = buildText();
+  if (!parts.length && !photos.length){ alert('보낼 내용을 선택/입력해 주세요.'); return null; }
+  const subject = `[수학 채점] ${today()} 결과`;
+  const body = `지후야, ${today()} 수학 문제 채점 결과야.\n\n` + parts.join('\n\n') + '\n\n화이팅! 💪';
+  return {subject, body};
+}
+
+async function tryShare(subject, body){
+  if (!navigator.share) return false;
+  const data = { title: subject, text: body };
+  if (photos.length && navigator.canShare && navigator.canShare({files: photos})) data.files = photos;
+  try { await navigator.share(data); return true; }
+  catch(e){ return e.name === 'AbortError'; }
+}
+
+function isMobile(){ return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
+
+function downloadPhotos(){
+  photos.forEach((f,i)=>{
+    const a=document.createElement('a'); a.href=URL.createObjectURL(f);
+    a.download=`수학_${today()}_${i+1}.${(f.name.split('.').pop()||'jpg')}`; a.click();
+  });
+}
+
+async function sendMail(){
+  const m = check(); if (!m) return;
+  if (isMobile() && photos.length && await tryShare(m.subject, m.body)) return;
+  if (photos.length) downloadPhotos();
+  location.href = `mailto:${encodeURIComponent($('to').value.trim())}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+}
+
+async function shareKakao(){
+  const m = check(); if (!m) return;
+  if (await tryShare(m.subject, m.body)) return;
+  await navigator.clipboard.writeText(m.body).catch(()=>{});
+  if (photos.length) downloadPhotos();
+  alert('이 기기에서는 바로 공유가 안 돼요.\n내용을 복사했으니 카카오톡에 붙여넣기 해주세요. (사진은 저장되었어요)');
+}
+</script>
+</body>
+</html>
