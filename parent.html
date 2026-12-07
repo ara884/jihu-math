@@ -17,6 +17,9 @@
   .h{border-top:1px solid #eee;padding:12px 0}
   .h small{color:#888}
   .bad{color:#d33}
+  .ok{color:#2a8a4a;font-weight:600}
+  summary{cursor:pointer;padding:6px 0;font-size:1.02rem}
+  details.h>div{margin:6px 0 0 4px;line-height:1.5}
   #msg{color:#2a8a4a;font-weight:600}
 </style>
 </head>
@@ -81,9 +84,15 @@ async function loadHist(){
   const list = await (await fetch(API + '/history', { headers: H() })).json();
   const box = $('hist'); box.innerHTML = '';
   if (!list.length) box.append(el('p', '아직 기록이 없어요.'));
-  list.forEach(h => {
-    const d = el('div', '', 'h');
-    d.append(el('small', new Date(h.at).toLocaleString('ko-KR')));
+  const today = new Date().toDateString();
+  const n = list.filter(h => new Date(h.at).toDateString() === today).length;
+  box.append(el('p', n ? `오늘 지후가 ${n}번 채점했어요.` : '오늘은 아직 채점 기록이 없어요.', n ? 'ok' : 'bad'));
+  list.forEach((h, i) => {
+    const d = document.createElement('details'); d.className = 'h'; if (i === 0) d.open = true;
+    const sm = document.createElement('summary');
+    sm.append(el('b', new Date(h.at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' })));
+    sm.append(el('span', h.wrong.length ? `  ⭕ ${h.correct.length}개 · ❌ ${h.wrong.length}개` : `  🎉 모두 맞음 (${h.correct.length}개)`));
+    d.append(sm);
     d.append(el('div', `✅ 맞음: ${h.correct.join(', ') || '-'}`));
     h.wrong.forEach(w => {
       d.append(el('div', `❌ ${w.no}번 — 지후 답: ${w.studentAnswer} / 정답: ${w.answer}`, 'bad'));
