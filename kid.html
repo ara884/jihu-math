@@ -28,6 +28,17 @@
   input{width:100%;font-size:1.1rem;padding:12px;border:1px solid #ccd;border-radius:10px}
   .spin{display:inline-block;width:22px;height:22px;border:3px solid #fff;border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:-4px;margin-right:8px}
   @keyframes s{to{transform:rotate(360deg)}}
+  .askbtn{margin-top:12px;background:#ffe2d6;color:#8a3a1f;padding:12px 16px;font-size:1rem}
+  .chat{margin-top:12px;border-top:1px dashed #f3b9a3;padding-top:12px}
+  .msg{padding:10px 14px;border-radius:14px;margin:8px 0;max-width:88%;line-height:1.55}
+  .me{background:#2f6fed;color:#fff;margin-left:auto}
+  .ai{background:#fff;border:1px solid #f0d6cc}
+  .bar{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .bar input{flex:1;font-size:1rem}
+  .mic{background:#ff7a59;color:#fff;border-radius:50%;width:64px;height:64px;padding:0;font-size:1.6rem;flex:none}
+  .mic.on{animation:p 1s ease-in-out infinite}
+  @keyframes p{50%{box-shadow:0 0 0 10px rgba(255,122,89,.3)}}
+  .small{padding:10px 12px;font-size:.95rem;flex:none}
 </style>
 </head>
 <body>
@@ -117,6 +128,11 @@ window.grade = async () => {
       const box = el('div', '', 'w');
       box.append(el('b', `${w.no}번 다시 풀어보기`));
       if (w.hint) box.append(el('p', '💡 ' + w.hint));
+      if (d.allowAsk) {
+        const b = el('button', '🎤 이 문제 물어보기', 'askbtn');
+        b.onclick = () => { b.remove(); openChat(box, d.id, w.no); };
+        box.append(b);
+      }
       res.append(box);
     });
     if (!d.showExp && d.wrong.length) res.append(el('p', '해설 없이 스스로 다시 풀어봐요! 💪', 'muted'));
@@ -129,6 +145,69 @@ window.grade = async () => {
   }
   go.textContent = '채점하기'; go.disabled = !photos.length;
 };
+
+// ---- 음성 질문 ----
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function speak(text){
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = 0.95;
+    const v = speechSynthesis.getVoices().find(v => v.lang.startsWith('ko')); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch(e){}
+}
+
+function openChat(box, id, no){
+  const chat = el('div', '', 'chat'); box.append(chat);
+  const log = el('div'); chat.append(log);
+  const bar = el('div', '', 'bar');
+  const mic = el('button', '🎤', 'mic');
+  const inp = document.createElement('input'); inp.placeholder = '말하거나 여기에 써도 돼요';
+  const send = el('button', '보내기', 'small');
+  const again = el('button', '🔊', 'small'); again.title = '다시 듣기';
+  bar.append(mic, inp, send, again); chat.append(bar);
+  const msgs = []; let last = '';
+
+  const add = (role, text) => { log.append(el('div', text, 'msg ' + (role === 'user' ? 'me' : 'ai'))); };
+  add('assistant', `${no}번 문제에서 어떤 부분이 궁금해요? 마이크를 누르고 말해 봐요!`);
+
+  async function ask(q){
+    q = q.trim(); if (!q) return;
+    add('user', q); msgs.push({ role: 'user', content: q }); inp.value = '';
+    const wait = el('div', '생각 중…', 'msg ai'); log.append(wait);
+    send.disabled = mic.disabled = true;
+    try {
+      const r = await fetch(API + '/ask', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Kid-Code': getCode() },
+        body: JSON.stringify({ id, no, messages: msgs }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || '오류가 났어요.');
+      wait.remove(); add('assistant', d.reply); msgs.push({ role: 'assistant', content: d.reply });
+      last = d.reply; speak(d.reply);
+    } catch(e) { wait.textContent = '😥 ' + e.message; msgs.pop(); }
+    send.disabled = mic.disabled = false;
+  }
+
+  send.onclick = () => ask(inp.value);
+  inp.onkeydown = e => { if (e.key === 'Enter') ask(inp.value); };
+  again.onclick = () => last && speak(last);
+
+  if (!SR) { mic.onclick = () => { inp.focus(); alertInline('키보드의 🎤 버튼을 눌러 말해도 돼요.'); }; }
+  else {
+    let rec = null;
+    mic.onclick = () => {
+      speak(''); // iPad에서 소리 재생 허용
+      if (rec) { rec.stop(); return; }
+      rec = new SR(); rec.lang = 'ko-KR'; rec.interimResults = true;
+      let text = '';
+      rec.onresult = e => { text = [...e.results].map(r => r[0].transcript).join(''); inp.value = text; };
+      rec.onend = () => { mic.classList.remove('on'); rec = null; if (text) ask(text); };
+      rec.onerror = () => { mic.classList.remove('on'); };
+      mic.classList.add('on'); rec.start();
+    };
+  }
+  function alertInline(t){ const n = el('div', t, 'muted'); chat.append(n); setTimeout(() => n.remove(), 4000); }
+}
 
 show();
 }

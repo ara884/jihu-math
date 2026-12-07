@@ -37,6 +37,7 @@
       <label class="opt"><input type="radio" name="m" value="0"> 오답 번호만 (해설 없음)</label>
       <label class="opt"><input type="radio" name="m" value="1"> 오답 번호 + 해설 힌트</label>
       <p class="muted">정답은 어느 쪽이든 지후에게 보이지 않아요.</p>
+      <label class="opt"><input type="checkbox" id="ask"> 🎤 틀린 문제를 AI 선생님에게 음성으로 물어보기 허용</label>
       <p id="msg"></p>
     </div>
     <div class="card">
@@ -61,6 +62,7 @@ window.login = async () => {
   try { sessionStorage.setItem('pin', pin); } catch(e){}
   const s = await r.json();
   document.querySelector(`input[name=m][value="${s.showExp ? 1 : 0}"]`).checked = true;
+  $('ask').checked = s.allowAsk !== false;
   $('login').hidden = true; $('main').hidden = false;
   loadHist();
 };
@@ -69,6 +71,11 @@ document.querySelectorAll('input[name=m]').forEach(i => i.onchange = async () =>
   const r = await fetch(API + '/settings', { method: 'POST', headers: H(), body: JSON.stringify({ showExp: i.value === '1' }) });
   $('msg').textContent = r.ok ? '저장됐어요. 지후 아이패드에 바로 적용돼요.' : '저장 실패';
 });
+
+$('ask').onchange = async () => {
+  const r = await fetch(API + '/settings', { method: 'POST', headers: H(), body: JSON.stringify({ allowAsk: $('ask').checked }) });
+  $('msg').textContent = r.ok ? '저장됐어요. 지후 아이패드에 바로 적용돼요.' : '저장 실패';
+};
 
 async function loadHist(){
   const list = await (await fetch(API + '/history', { headers: H() })).json();

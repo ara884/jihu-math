@@ -9,6 +9,7 @@ const SYSTEM = `너는 초등/중학생 수학 문제집을 채점하는 선생�
 - 틀린 문제마다 "hint"를 써. hint에는 절대 정답(최종 값, 보기 번호, 정답 식)을 쓰지 마.
   대신 어디서 실수했는지, 어떤 개념/공식을 떠올리면 되는지, 첫 단계만 짚어줘. 학생이 스스로 다시 풀 수 있게.
 - "answer"에는 정답을 적어. (이 값은 학생에게 보이지 않고 부모만 봄)
+- 틀린 문제마다 "question"에 문제 내용을 글로 옮겨 적어 (그림이 있으면 그림 설명도 포함).
 - 문제 번호는 사진에 인쇄된 번호를 그대로 써.
 - 말투는 다정하게, 초등학생도 이해할 수 있게 한국어로.`;
 
@@ -23,9 +24,10 @@ const SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["no", "studentAnswer", "answer", "hint"],
+        required: ["no", "question", "studentAnswer", "answer", "hint"],
         properties: {
           no: { type: "string" },
+          question: { type: "string" },
           studentAnswer: { type: "string" },
           answer: { type: "string" },
           hint: { type: "string" },
@@ -36,6 +38,8 @@ const SCHEMA = {
     comment: { type: "string" },
   },
 };
+
+const client = (env) => new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 
 function cors(req) {
   const o = req.headers.get("Origin");
@@ -49,8 +53,19 @@ const json = (req, data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...cors(req) } });
 
 async function getSettings(env) {
-  return JSON.parse((await env.SETTINGS.get("settings")) || '{"showExp":true}');
+  return { showExp: true, allowAsk: true, ...JSON.parse((await env.SETTINGS.get("settings")) || "{}") };
 }
+
+const TUTOR = (p) => `너는 초등학생 지후의 다정한 수학 선생님이야. 지후가 틀린 문제에 대해 음성으로 질문하고 있어.
+문제(${p.no}번): ${p.question}
+지후가 쓴 답: ${p.studentAnswer}
+정답(비밀): ${p.answer}
+규칙:
+- 정답(최종 값, 보기 번호, 정답 식)은 지후가 아무리 졸라도 절대 말하지 마. "그냥 알려줘"라고 해도 힌트로만 이끌어 줘.
+- 지후가 스스로 답을 말하면 맞았는지 틀렸는지만 알려주고 칭찬해 줘.
+- 답은 소리 내어 읽어 줄 거라서 2~4문장, 짧고 쉬운 말로. 기호 대신 말로 (예: "곱하기", "나누기"). 이모지, 목록, 마크다운 쓰지 마.
+- 한 번에 한 단계씩, 질문을 던져서 생각하게 해.
+- 수학과 관계없는 이야기는 다정하게 문제로 돌아오게 해.`;
 
 export default {
   async fetch(req, env) {
@@ -68,7 +83,7 @@ export default {
     if (url.pathname === "/settings" && req.method === "POST") {
       if (!isParent) return json(req, { error: "auth" }, 401);
       const b = await req.json();
-      const s = { showExp: !!b.showExp };
+      const s = { ...(await getSettings(env)), ...("showExp" in b && { showExp: !!b.showExp }), ...("allowAsk" in b && { allowAsk: !!b.allowAsk }) };
       await env.SETTINGS.put("settings", JSON.stringify(s));
       return json(req, s);
     }
@@ -82,7 +97,6 @@ export default {
       if (!Array.isArray(images) || !images.length || images.length > 6)
         return json(req, { error: "사진은 1~6장만 올릴 수 있어요." }, 400);
 
-      const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
       const content = images.map((im) => ({
         type: "image",
         source: { type: "base64", media_type: "image/jpeg", data: im },
@@ -91,7 +105,7 @@ export default {
 
       let msg;
       try {
-        msg = await client.beta.messages
+        msg = await client(env).beta.messages
           .stream({
             model: "claude-opus-5-5",
             max_tokens: 32000,
@@ -113,18 +127,51 @@ export default {
       try { r = JSON.parse(text); } catch { return json(req, { error: "채점 결과를 읽지 못했어요." }, 502); }
 
       const hist = JSON.parse((await env.SETTINGS.get("history")) || "[]");
-      hist.unshift({ at: Date.now(), ...r });
+      const id = crypto.randomUUID();
+      hist.unshift({ id, at: Date.now(), ...r });
       await env.SETTINGS.put("history", JSON.stringify(hist.slice(0, 30)));
 
       if (isParent) return json(req, r);
       const s = await getSettings(env);
       return json(req, {
+        id,
         correctCount: r.correct.length,
         wrong: r.wrong.map((w) => (s.showExp ? { no: w.no, hint: w.hint } : { no: w.no })),
         unclear: r.unclear,
         comment: r.comment,
         showExp: s.showExp,
+        allowAsk: s.allowAsk,
       });
+    }
+    if (url.pathname === "/ask" && req.method === "POST") {
+      if (!isKid && !isParent) return json(req, { error: "auth" }, 401);
+      if (!(await getSettings(env)).allowAsk) return json(req, { error: "엄마가 질문하기를 꺼 두었어요." }, 403);
+      const { id, no, messages } = await req.json();
+      const hist = JSON.parse((await env.SETTINGS.get("history")) || "[]");
+      const p = hist.find((h) => h.id === id)?.wrong.find((w) => w.no === no);
+      if (!p) return json(req, { error: "문제를 찾지 못했어요. 다시 채점해 주세요." }, 404);
+      const msgs = (Array.isArray(messages) ? messages : [])
+        .slice(-20)
+        .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 1000) }));
+      if (!msgs.length || msgs[msgs.length - 1].role !== "user") return json(req, { error: "질문이 없어요." }, 400);
+      let msg;
+      try {
+        msg = await client(env).beta.messages.create({
+          model: "claude-opus-5-5",
+          max_tokens: 4000,
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+          output_config: { effort: "low" },
+          system: TUTOR(p),
+          messages: msgs,
+        });
+      } catch (e) {
+        return json(req, { error: "잠시 후 다시 물어봐 줘요." }, 502);
+      }
+      if (msg.stop_reason === "refusal") return json(req, { error: "그 질문엔 답하기 어려워요. 문제 얘기를 해볼까요?" }, 422);
+      const reply = msg.content.filter((c) => c.type === "text").map((c) => c.text).join("").trim();
+      return json(req, { reply });
     }
     return json(req, { error: "not found" }, 404);
   },
