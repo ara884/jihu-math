@@ -54,6 +54,17 @@ const SCHEMA = {
   },
 };
 
+const kidView = (h, s) => ({
+  id: h.id,
+  at: h.at,
+  correctCount: h.correct.length,
+  wrong: h.wrong.map((w) => (s.showExp ? { no: w.no, hint: w.hint } : { no: w.no })),
+  unclear: h.unclear,
+  comment: h.comment,
+  showExp: s.showExp,
+  allowAsk: s.allowAsk,
+});
+
 const client = (env) => new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 
 function cors(req) {
@@ -147,16 +158,13 @@ export default {
       await env.SETTINGS.put("history", JSON.stringify(hist.slice(0, 30)));
 
       if (isParent) return json(req, r);
+      return json(req, kidView({ id, at: hist[0].at, ...r }, await getSettings(env)));
+    }
+    if (url.pathname === "/kidhistory" && req.method === "GET") {
+      if (!isKid && !isParent) return json(req, { error: "auth" }, 401);
       const s = await getSettings(env);
-      return json(req, {
-        id,
-        correctCount: r.correct.length,
-        wrong: r.wrong.map((w) => (s.showExp ? { no: w.no, hint: w.hint } : { no: w.no })),
-        unclear: r.unclear,
-        comment: r.comment,
-        showExp: s.showExp,
-        allowAsk: s.allowAsk,
-      });
+      const hist = JSON.parse((await env.SETTINGS.get("history")) || "[]");
+      return json(req, hist.filter((h) => h.id).map((h) => kidView(h, s)));
     }
     if (url.pathname === "/ask" && req.method === "POST") {
       if (!isKid && !isParent) return json(req, { error: "auth" }, 401);
