@@ -208,19 +208,23 @@ function bestVoice(){
 }
 try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch(e){}
 
-function speak(text){
+let onSpeakEnd = null;
+function stopSpeak(){ try { speechSynthesis.cancel(); } catch(e){} if (onSpeakEnd) { const f = onSpeakEnd; onSpeakEnd = null; f(); } }
+function speak(text, done){
+  stopSpeak();
   try {
-    speechSynthesis.cancel();
     // 문장마다 나눠 읽으면 끊김 없이 더 자연스럽게 들림
-    const parts = text.match(/[^.!?。]+[.!?。]?/g) || [text];
+    const parts = (text.match(/[^.!?。]+[.!?。]?/g) || [text]).map(p => p.trim()).filter(Boolean);
     const v = bestVoice();
-    parts.forEach(p => {
-      const u = new SpeechSynthesisUtterance(p.trim());
+    onSpeakEnd = done || null;
+    parts.forEach((p, i) => {
+      const u = new SpeechSynthesisUtterance(p);
       u.lang = 'ko-KR'; u.rate = 1.0; u.pitch = 1.05;
       if (v) u.voice = v;
+      if (i === parts.length - 1) u.onend = () => { if (onSpeakEnd === done) { onSpeakEnd = null; done && done(); } };
       speechSynthesis.speak(u);
     });
-  } catch(e){}
+  } catch(e){ done && done(); }
 }
 
 function openChat(box, id, no){
@@ -230,8 +234,15 @@ function openChat(box, id, no){
   const mic = el('button', '🎤', 'mic');
   const inp = document.createElement('input'); inp.placeholder = '말하거나 여기에 써도 돼요';
   const send = el('button', '보내기', 'small');
-  const again = el('button', '🔊 듣기', 'small'); again.title = '듣기';
-  bar.append(mic, inp, send, again); chat.append(bar);
+  const again = el('button', '🔊 듣기', 'small');
+  const stop = el('button', '⏹ 멈춤', 'small'); stop.hidden = true;
+  bar.append(mic, inp, send, again, stop); chat.append(bar);
+  let state = 'idle'; // idle | play | pause
+  const setState = s => {
+    state = s;
+    again.textContent = s === 'play' ? '⏸ 일시정지' : s === 'pause' ? '▶️ 계속' : '🔊 듣기';
+    stop.hidden = s === 'idle';
+  };
   const msgs = []; let last = '';
 
   const add = (role, text) => { log.append(el('div', text, 'msg ' + (role === 'user' ? 'me' : 'ai'))); };
@@ -256,7 +267,12 @@ function openChat(box, id, no){
 
   send.onclick = () => ask(inp.value);
   inp.onkeydown = e => { if (e.key === 'Enter') ask(inp.value); };
-  again.onclick = () => last && speak(last);
+  again.onclick = () => {
+    if (state === 'play') { speechSynthesis.pause(); setState('pause'); }
+    else if (state === 'pause') { speechSynthesis.resume(); setState('play'); }
+    else if (last) { speak(last, () => setState('idle')); setState('play'); }
+  };
+  stop.onclick = () => { stopSpeak(); setState('idle'); };
 
   if (!SR) { mic.onclick = () => { inp.focus(); alertInline('키보드의 🎤 버튼을 눌러 말해도 돼요.'); }; }
   else {
@@ -278,7 +294,7 @@ function openChat(box, id, no){
 show();
 
 // 새 버전이 있으면 자동으로 새로고침
-const VERSION = '10';
+const VERSION = '11';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(v => {
   v = v.trim();
   if (v && v !== VERSION) location.replace('kid.html?v=' + v);
