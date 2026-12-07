@@ -210,6 +210,13 @@ function openChat(box, id, no){
 }
 
 show();
+
+// 새 버전이 있으면 자동으로 새로고침
+const VERSION = '3';
+fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(v => {
+  v = v.trim();
+  if (v && v !== VERSION) location.replace('kid.html?v=' + v);
+}).catch(() => {});
 }
 </script>
 </body>
