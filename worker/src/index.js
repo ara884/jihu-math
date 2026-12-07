@@ -56,8 +56,10 @@ export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors(req) });
     const url = new URL(req.url);
-    const isKid = req.headers.get("X-Kid-Code") === env.KID_CODE;
-    const isParent = req.headers.get("X-Parent-Pin") === env.PARENT_PIN;
+    const clean = (s) => (s || "").replace(/[\s﻿]/g, "");
+    const kidH = clean(req.headers.get("X-Kid-Code")), pinH = clean(req.headers.get("X-Parent-Pin"));
+    const isKid = !!kidH && kidH === clean(env.KID_CODE);
+    const isParent = !!pinH && pinH === clean(env.PARENT_PIN);
 
     if (url.pathname === "/settings" && req.method === "GET") {
       if (!isKid && !isParent) return json(req, { error: "auth" }, 401);
