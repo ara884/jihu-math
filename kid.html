@@ -264,9 +264,10 @@ function openChat(box, id, no){
     mic.onclick = () => {
       if (rec) { rec.stop(); return; }
       rec = new SR(); rec.lang = 'ko-KR'; rec.interimResults = true;
-      let text = '';
-      rec.onresult = e => { text = [...e.results].map(r => r[0].transcript).join(''); inp.value = text; };
-      rec.onend = () => { mic.classList.remove('on'); rec = null; if (text) ask(text); };
+      const base = inp.value.trim() ? inp.value.trim() + ' ' : '';
+      rec.onresult = e => { inp.value = base + [...e.results].map(r => r[0].transcript).join(''); };
+      // 말한 내용은 입력창에만 넣고, 고친 뒤 "보내기"나 Enter로 보냄
+      rec.onend = () => { mic.classList.remove('on'); rec = null; inp.focus(); };
       rec.onerror = () => { mic.classList.remove('on'); };
       mic.classList.add('on'); rec.start();
     };
@@ -277,7 +278,7 @@ function openChat(box, id, no){
 show();
 
 // 새 버전이 있으면 자동으로 새로고침
-const VERSION = '9';
+const VERSION = '10';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(v => {
   v = v.trim();
   if (v && v !== VERSION) location.replace('kid.html?v=' + v);
