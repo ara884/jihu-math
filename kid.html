@@ -135,6 +135,13 @@ window.grade = async () => {
       }
       res.append(box);
     });
+    if (d.allowAsk) {
+      const gbox = el('div', '', 'w'); gbox.style.borderLeftColor = '#2f6fed'; gbox.style.background = '#f2f6ff';
+      gbox.append(el('b', '궁금한 문제가 있나요?'));
+      const gb = el('button', '🎤 선생님께 물어보기', 'askbtn');
+      gb.onclick = () => { gb.remove(); openChat(gbox, d.id, ''); };
+      gbox.append(gb); res.append(gbox);
+    }
     if (!d.showExp && d.wrong.length) res.append(el('p', '해설 없이 스스로 다시 풀어봐요! 💪', 'muted'));
     if (d.unclear?.length) res.append(el('p', `글씨가 잘 안 보인 문제: ${d.unclear.join(', ')}`, 'muted'));
     res.append(el('p', 'AI도 가끔 틀려요. 이상하면 엄마한테 말해줘요.', 'muted'));
@@ -169,7 +176,7 @@ function openChat(box, id, no){
   const msgs = []; let last = '';
 
   const add = (role, text) => { log.append(el('div', text, 'msg ' + (role === 'user' ? 'me' : 'ai'))); };
-  add('assistant', `${no}번 문제에서 어떤 부분이 궁금해요? 마이크를 누르고 말해 봐요!`);
+  add('assistant', no ? `${no}번 문제에서 어떤 부분이 궁금해요? 마이크를 누르고 말해 봐요!` : '몇 번 문제가 궁금해요? 마이크를 누르고 "○번 문제 알려줘"처럼 말해 봐요!');
 
   async function ask(q){
     q = q.trim(); if (!q) return;
@@ -212,7 +219,7 @@ function openChat(box, id, no){
 show();
 
 // 새 버전이 있으면 자동으로 새로고침
-const VERSION = '3';
+const VERSION = '4';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(v => {
   v = v.trim();
   if (v && v !== VERSION) location.replace('kid.html?v=' + v);
