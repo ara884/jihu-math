@@ -246,7 +246,6 @@ function openChat(box, id, no){
   else {
     let rec = null;
     mic.onclick = () => {
-      speak(''); // iPad에서 소리 재생 허용
       if (rec) { rec.stop(); return; }
       rec = new SR(); rec.lang = 'ko-KR'; rec.interimResults = true;
       let text = '';
